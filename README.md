@@ -42,6 +42,8 @@ Workspace Toolchain Selector 用来为 VS Code 工作区选择已安装的语言
 
 也可按 `Ctrl+Alt+Shift+T` 手动触发配置 macOS 使用 `Cmd+Alt+Shift+T`
 
+多语言项目会同时列出检测到的语言 可一次多选 随后每种语言分别选择自己的工具链
+
 支持识别 `build.gradle` `pom.xml` `CMakeLists.txt` `pyproject.toml` `go.mod` `package.json` `Cargo.toml` `*.csproj` `composer.json` `Gemfile` 等文件
 
 ## 常见问题
@@ -68,6 +70,8 @@ A 不会 当前只调整该工作区新建集成终端的 PATH
 | 首次自动配置 | 打开含受支持标记文件的项目并选择「现在配置」 |
 
 # 第二部分 开发者
+
+本项目使用 MIT 许可证 详见 `LICENSE`
 
 ## 核心数据结构
 
