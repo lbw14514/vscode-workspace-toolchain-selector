@@ -1,0 +1,25 @@
+{
+  "name": "workspace-toolchain-selector",
+  "displayName": "Workspace Toolchain Selector",
+  "description": "Select language toolchains per VS Code workspace",
+  "version": "0.1.0",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./src/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "workspaceToolchainSelector.configure",
+        "title": "Toolchains: Configure Workspace Toolchains"
+      }
+    ]
+  }
+}
