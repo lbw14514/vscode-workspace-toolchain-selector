@@ -3,7 +3,7 @@
   "displayName": "Workspace Toolchain Selector",
   "description": "Select language toolchains per VS Code workspace",
   "version": "0.1.0",
-  "publisher": "local",
+  "publisher": "lbw14514",
   "repository": {
     "type": "git",
     "url": "https://github.com/lbw14514/vscode-workspace-toolchain-selector.git"
