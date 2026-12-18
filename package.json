@@ -2,7 +2,7 @@
   "name": "workspace-toolchain-selector",
   "displayName": "Workspace Toolchain Selector",
   "description": "Select language toolchains per VS Code workspace",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "lbw14514",
   "license": "MIT",
   "repository": {

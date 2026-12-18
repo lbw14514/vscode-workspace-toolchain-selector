@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
 
 const languages = [
   { id: 'java', label: 'Java / Kotlin / Gradle / Maven', patterns: ['**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,pom.xml,*.java,*.kt,*.kts}'] },
@@ -20,6 +20,24 @@ const ignored = '**/{.git,node_modules,build,out,dist,target,.gradle,.venv,venv,
 const watcherPattern = '**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,pom.xml,CMakeLists.txt,Makefile,compile_commands.json,pyproject.toml,requirements.txt,go.mod,package.json,package-lock.json,yarn.lock,pnpm-lock.yaml,Cargo.toml,rust-toolchain,rust-toolchain.toml,global.json,*.sln,*.slnx,*.csproj,*.fsproj,*.vbproj,composer.json,Gemfile,*.gemspec,*.java,*.kt,*.kts,*.c,*.cc,*.cpp,*.cxx,*.h,*.hpp,*.hxx,*.py,*.go,*.js,*.mjs,*.cjs,*.ts,*.tsx,*.rs,*.php,*.rb}';
 const statePrefix = 'workspaceToolchainSelector.seen.';
 const pendingPrompts = new Set();
+const diskScanSkippedNames = new Set([
+  '$recycle.bin',
+  'system volume information',
+  'windows',
+  'recovery',
+  'winsxs',
+  'windowsapps',
+  'node_modules',
+  '.git',
+  'target',
+  'vendor',
+  'build',
+  'dist',
+  'out',
+  'temp',
+  'tmp',
+  'package cache'
+]);
 
 function configurationTarget() {
   return vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 1
@@ -29,9 +47,10 @@ function configurationTarget() {
 
 function run(executable, args) {
   try {
-    return execFileSync(executable, args, { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: 'pipe' });
-  } catch (error) {
-    return `${error.stdout || ''}\n${error.stderr || ''}`;
+    const result = spawnSync(executable, args, { encoding: 'utf8', timeout: 5000, windowsHide: true, stdio: 'pipe' });
+    return `${result.stdout || ''}\n${result.stderr || ''}`;
+  } catch {
+    return '';
   }
 }
 
@@ -145,38 +164,122 @@ function discoverJdks(folder) {
   return [...found.values()].sort((a, b) => a.major - b.major || a.home.localeCompare(b.home));
 }
 
+function localDiskRoots() {
+  if (process.platform === 'win32') {
+    const roots = [];
+    for (let letter = 67; letter <= 90; letter++) {
+      const root = `${String.fromCharCode(letter)}:\\`;
+      if (fs.existsSync(root)) roots.push(root);
+    }
+    return roots;
+  }
+  return ['/'];
+}
+
+async function findJdksInRoots(roots, progress, token) {
+  const found = new Map();
+  const pending = [...roots];
+  let scannedDirectories = 0;
+  progress.report({ message: '正在搜索本机磁盘中的 Java 编译器' });
+
+  while (pending.length && !token.isCancellationRequested) {
+    const current = pending.pop();
+    let entries;
+    try {
+      entries = await fs.promises.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    scannedDirectories++;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
+      const childPath = path.join(current, entry.name);
+      const lowerName = entry.name.toLowerCase();
+      if (lowerName === 'bin') {
+        const jdk = inspectJdk(current);
+        if (jdk) found.set(jdk.home.toLowerCase(), jdk);
+        continue;
+      }
+      if (diskScanSkippedNames.has(lowerName)) continue;
+      if (process.platform !== 'win32' && ['proc', 'sys', 'dev', 'run'].includes(lowerName)) continue;
+      pending.push(childPath);
+    }
+
+    if (scannedDirectories % 200 === 0) {
+      progress.report({ message: `已检查 ${scannedDirectories} 个目录 找到 ${found.size} 个 JDK` });
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  const jdks = [...found.values()].sort((a, b) => a.major - b.major || a.home.localeCompare(b.home));
+  return { jdks, scannedDirectories, cancelled: token.isCancellationRequested };
+}
+
+async function scanDisksForJdks() {
+  const roots = localDiskRoots();
+  if (!roots.length) return [];
+
+  return vscode.window.withProgress({
+    location: vscode.ProgressLocation.Notification,
+    title: '正在扫描磁盘查找 JDK',
+    cancellable: true
+  }, async (progress, token) => {
+    const result = await findJdksInRoots(roots, progress, token);
+    if (result.cancelled) {
+      void vscode.window.showInformationMessage(`磁盘扫描已取消 已找到 ${result.jdks.length} 个 JDK`);
+    } else {
+      void vscode.window.showInformationMessage(`磁盘扫描完成 共检查 ${result.scannedDirectories} 个目录 找到 ${result.jdks.length} 个 JDK`);
+    }
+    return result.jdks;
+  });
+}
+
 async function browseForFile(title, filters) {
   const selected = await vscode.window.showOpenDialog({ canSelectFiles: true, canSelectFolders: false, canSelectMany: false, title, filters });
   return selected && selected[0] ? selected[0].fsPath : undefined;
 }
 
-async function chooseCandidate(title, candidates, labelOf, browseLabel, browse) {
+async function chooseCandidate(title, candidates, labelOf, browseLabel, browse, extraItems = []) {
   const items = candidates.map((candidate) => ({ ...labelOf(candidate), candidate }));
   if (browse) items.push({ label: browseLabel, browse: true });
+  items.push(...extraItems);
   if (items.length === 0) return undefined;
   const selected = await vscode.window.showQuickPick(items, { title, placeHolder: '选择要用于此工作区的工具链' });
   if (!selected) return undefined;
+  if (selected.action) return selected.action();
   return selected.browse ? browse() : selected.candidate;
 }
 
 async function configureJava(folder) {
-  const jdks = discoverJdks(folder);
-  const selected = await chooseCandidate(
-    '选择 Gradle 使用的 JDK',
-    jdks.filter((jdk) => jdk.major >= 17),
-    (jdk) => ({ label: `${jdk.major === 17 ? '$(star-full) ' : ''}JDK ${jdk.major}`, description: jdk.home, detail: jdk.major === 17 ? 'Gradle 9 推荐从 Java 17 起选择' : undefined }),
-    '$(folder-opened) 浏览 JDK 目录',
-    async () => {
-      const folders = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, title: '选择 JDK 安装目录' });
-      if (!folders || !folders[0]) return undefined;
-      const jdk = inspectJdk(javaHomeFrom(folders[0].fsPath));
-      if (!jdk || jdk.major < 17) {
-        void vscode.window.showErrorMessage('此 Gradle 项目需要 Java 17 或更高版本作为 Gradle 运行时');
-        return undefined;
-      }
-      return jdk;
+  let jdks = discoverJdks(folder);
+  let selected;
+  while (!selected) {
+    const result = await chooseCandidate(
+      '选择 Gradle 使用的 JDK',
+      jdks.filter((jdk) => jdk.major >= 17),
+      (jdk) => ({ label: `${jdk.major === 17 ? '$(star-full) ' : ''}JDK ${jdk.major}`, description: jdk.home, detail: jdk.major === 17 ? 'Gradle 9 推荐从 Java 17 起选择' : undefined }),
+      '$(folder-opened) 浏览 JDK 目录',
+      async () => {
+        const folders = await vscode.window.showOpenDialog({ canSelectFiles: false, canSelectFolders: true, canSelectMany: false, title: '选择 JDK 安装目录' });
+        if (!folders || !folders[0]) return undefined;
+        const jdk = inspectJdk(javaHomeFrom(folders[0].fsPath));
+        if (!jdk || jdk.major < 17) {
+          void vscode.window.showErrorMessage('此 Gradle 项目需要 Java 17 或更高版本作为 Gradle 运行时');
+          return undefined;
+        }
+        return jdk;
+      },
+      [{ label: '$(search) 扫描本机所有磁盘查找其他 JDK', action: scanDisksForJdks }]
+    );
+    if (!result) return;
+    if (Array.isArray(result)) {
+      const merged = new Map([...jdks, ...result].map((jdk) => [jdk.home.toLowerCase(), jdk]));
+      jdks = [...merged.values()];
+      continue;
     }
-  );
+    selected = result;
+  }
   if (!selected) return;
 
   const config = vscode.workspace.getConfiguration('java.configuration', folder.uri);
@@ -607,4 +710,4 @@ function activate(context) {
 
 function deactivate() {}
 
-module.exports = { activate, deactivate };
+module.exports = { activate, deactivate, findJdksInRoots };

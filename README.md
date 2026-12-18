@@ -22,7 +22,7 @@ Workspace Toolchain Selector 用来为 VS Code 工作区选择已安装的语言
 
 | 语言 | 配置内容 |
 | --- | --- |
-| Java 和 Kotlin | Gradle JVM 与 Java runtime 映射 |
+| Java 和 Kotlin | PATH 常见目录和可选本机磁盘扫描 JDK 并配置 Gradle JVM 与 Java runtime 映射 |
 | C 和 C++ | 编译器路径与 IntelliSense 模式 |
 | Python | 工作区解释器 |
 | Go | GOROOT |
@@ -43,6 +43,8 @@ Workspace Toolchain Selector 用来为 VS Code 工作区选择已安装的语言
 也可按 `Ctrl+Alt+Shift+T` 手动触发配置 macOS 使用 `Cmd+Alt+Shift+T`
 
 多语言项目会同时列出检测到的语言 可一次多选 随后每种语言分别选择自己的工具链
+
+Java 候选默认来自 PATH 和常见安装目录 也可在 JDK 选择列表中手动启动全磁盘扫描 扫描可取消且会跳过系统目录和常见依赖缓存
 
 支持识别 `build.gradle` `pom.xml` `CMakeLists.txt` `pyproject.toml` `go.mod` `package.json` `Cargo.toml` `*.csproj` `composer.json` `Gemfile` 等文件
 
