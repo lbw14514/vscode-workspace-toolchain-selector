@@ -4,6 +4,10 @@
   "description": "Select language toolchains per VS Code workspace",
   "version": "0.1.0",
   "publisher": "local",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/lbw14514/vscode-workspace-toolchain-selector.git"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -19,6 +23,13 @@
       {
         "command": "workspaceToolchainSelector.configure",
         "title": "Toolchains: Configure Workspace Toolchains"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "workspaceToolchainSelector.configure",
+        "key": "ctrl+alt+shift+t",
+        "mac": "cmd+alt+shift+t"
       }
     ]
   }
